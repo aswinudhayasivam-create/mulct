@@ -419,6 +419,10 @@ $('form').addEventListener('submit', (e) => {
   }
   $('message').textContent = problem;
   if (problem) {
+    // A refused paste must not leave the last offer's result on screen.
+    $('results').replaceChildren();
+    $('chips').hidden = true;
+    $('error').hidden = true;
     $('offer').focus();
     return;
   }
