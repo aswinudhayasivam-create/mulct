@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mulct</title>
+<meta name="description" content="What this offer actually costs you, in its own words.">
+<meta name="theme-color" content="#0a0912">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Mulct</h1>
+    <p class="tagline">What this offer actually costs you, in its own words.</p>
+  </header>
+
+  <p class="glass note">Paste an offer. Mulct shows what the offer says you pay, what it says you must do, and the line that rules you out. Every line it shows is a quote from your text, checked against your text before it is displayed. It gives no opinion on whether the offer is good. It cannot see anything the offer does not say. Mulct does not store what you paste, but Google's free tier may.</p>
+
+  <form id="form" class="glass" autocomplete="off" novalidate>
+    <div class="field-head">
+      <label for="offer">Paste the offer</label>
+      <span id="count" class="muted">0 / 20,000</span>
+    </div>
+    <textarea id="offer" spellcheck="false" autocomplete="off" aria-describedby="count sent message"></textarea>
+    <div class="under">
+      <button type="button" id="sample" class="link">Load a sample offer</button>
+      <span id="sample-label" class="muted" hidden>Sample offer, written for testing</span>
+    </div>
+    <p id="sent" class="muted">“Read it” sends your text to Google’s Gemini. On its free tier, Google may use that text to improve its products.</p>
+    <p id="message" role="alert"></p>
+    <div class="action"><button type="submit" id="read" class="primary">Read it</button></div>
+  </form>
+
+  <div id="chips" hidden></div>
+
+  <section id="loading" class="glass" role="status" hidden></section>
+
+  <section id="error" class="glass" role="alert" hidden>
+    <p id="error-text"></p>
+    <button type="button" id="retry" class="quiet">Retry</button>
+  </section>
+
+  <section id="results" aria-live="polite" aria-label="Result"></section>
+</main>
+<noscript><p class="noscript">Mulct needs JavaScript to check quotes against your text.</p></noscript>
+<script src="app.js"></script>
+</body>
+</html>
