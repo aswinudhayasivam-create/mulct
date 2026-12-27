@@ -4,7 +4,7 @@ const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
 const MODEL = 'gemini-3.8-flash';
 const KEY_ENV = 'MODEL_API_KEY';
 
-const TIMEOUT_MS = 25000;
+const TIMEOUT_MS = 50000;
 const MIN_CHARS = 80;
 const MAX_CHARS = 20000;
 const KEYS = ['pay_now', 'pay_later', 'must_do', 'disqualifying'];
@@ -26,12 +26,13 @@ function buildRequest(text, level) {
   });
 }
 
-const THINKING = 'low';
+const LEVELS = ['low', 'medium'];
 
-// One attempt per level, plus one retry on a 5xx or a timeout. The timeout covers the body too.
+// One attempt per thinking level, plus one fast retry on a 5xx. A timeout ends the call:
+// the function's 60 second budget cannot fit a second 50 second wait.
 async function callModel(text, key) {
-  for (const level of [THINKING, 'medium']) {
-    for (let attempt = 1; ; attempt++) {
+  for (const level of LEVELS) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
       let res;
       try {
         res = await fetch(`${ENDPOINT}/${MODEL}:generateContent`, {
@@ -41,7 +42,8 @@ async function callModel(text, key) {
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
       } catch (err) {
-        if (err.name !== 'TimeoutError' || attempt === 2) return null;
+        if (err.name === 'TimeoutError') return null;
+        if (attempt === 2) return null;
         continue;
       }
       if (res.ok) return await res.text();
