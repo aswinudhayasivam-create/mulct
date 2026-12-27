@@ -302,11 +302,16 @@ function checkedPanel({ returned, dropped }, found, unmatched) {
   return panel;
 }
 
-function drawChips(found) {
+function chipNodes(found) {
   const chips = CHIP_WORDS.filter(([k]) => found[k].length)
     .map(([k, one, many]) => el('span', 'chip', `${found[k].length} ${found[k].length === 1 ? one : many}`));
-  $('chips').replaceChildren(el('span', '', 'In your text:'),
-    ...(chips.length ? chips : [el('span', '', 'no amounts, dates, percentages, team sizes or age limits.')]));
+  return [el('span', '', 'In your text:'),
+    ...(chips.length ? chips : [el('span', '', 'no amounts, dates, percentages, team sizes or age limits.')])];
+}
+
+// Before the answer: the chips sit under the button. After it: under the verdict.
+function drawChips(found) {
+  $('chips').replaceChildren(...chipNodes(found));
   $('chips').hidden = false;
 }
 
@@ -316,8 +321,10 @@ function drawResult(text, found, answer) {
   const middle = kept
     ? el('div', 'sections', ...SECTIONS.map(([key, title]) => sectionCard(title, check.kept[key])))
     : el('p', 'glass', 'Nothing in this offer could be quoted back. The paste may be incomplete, or it may not be an offer.');
+  $('chips').hidden = true;
   $('results').replaceChildren(
     verdictCard(verdictFor(text, found.money)),
+    el('div', 'chips-row', ...chipNodes(found)),
     middle,
     el('p', 'dropped', droppedLine(check.dropped, kept)),
     checkedPanel(check, found, unmatchedAmounts(answer, found.money)));
