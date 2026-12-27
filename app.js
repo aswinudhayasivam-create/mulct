@@ -4,7 +4,7 @@ const MIN_CHARS = 80;
 const MAX_CHARS = 20000;
 const FEE_DISTANCE = 40;      // characters between an amount and a fee word
 const QUOTE_DISPLAY = 240;    // longer quotes are shortened on screen, never in the copy
-const CLIENT_TIMEOUT = 90000; // the server gives up at 50 seconds
+const CLIENT_TIMEOUT = 60000; // the server gives up at 30 seconds
 
 const SECTIONS = [
   ['pay_now', 'Pay now'],

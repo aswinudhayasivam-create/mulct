@@ -1,10 +1,10 @@
 'use strict';
 
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
-const MODEL = 'gemini-3.8-flash';
+const MODEL = 'gemini-3.5-flash-lite';
 const KEY_ENV = 'MODEL_API_KEY';
 
-const TIMEOUT_MS = 50000;
+const TIMEOUT_MS = 30000;
 const MIN_CHARS = 80;
 const MAX_CHARS = 20000;
 const KEYS = ['pay_now', 'pay_later', 'must_do', 'disqualifying'];
@@ -18,7 +18,7 @@ function buildRequest(text, level) {
     systemInstruction: { parts: [{ text: SYSTEM }] },
     contents: [{ role: 'user', parts: [{ text: `<offer>${safe}</offer>` }] }],
     generationConfig: {
-      maxOutputTokens: 2500,
+      maxOutputTokens: 1200,
       responseMimeType: 'application/json',
       // Keeps hidden thinking from using up the tokens the answer needs.
       thinkingConfig: { thinkingLevel: level },
