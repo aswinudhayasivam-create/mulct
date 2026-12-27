@@ -44,7 +44,8 @@ There is no build step, no `npm install` and no `vercel.json`.
 
 ## Decisions I had to make
 
-- **Model: `gemini-3.6-flash`.** Google's docs list it as stable and free tier. The newer `gemini-3.8-flash` rejects minimal thinking, and thinking could use up the 1,500 tokens the answer needs.
+- **Model: `gemini-3.5-flash-lite`.** Chosen on measurement, not on the name. The same sample offer through `gemini-3.8-flash` took 35 seconds and came back with 11 claims; through `gemini-3.1-flash-lite` it took 2.0 seconds with 10 claims and 0 dropped; through `gemini-3.5-flash-lite` it took 1.3 seconds with 11 claims and 0 dropped. The lite model's free tier is also far larger than 20 requests a day. The quote check is what makes a smaller model safe here: a claim the model invents cannot survive the search of your own text.
+- **Thinking level.** `minimal` is rejected by the model with a 400 that names the thinking level, so the code sends `low` and falls back to `medium` if a model refuses it. A refusal is a fast 400, not a timeout, so the fallback is cheap.
 - **Temperature 0 is sent, as the brief asks, but this model ignores it.** Google has deprecated the setting and says later models will reject it. Remove that line if you change model.
 - **Swapping provider.** The three constants cover another Gemini model or key name. A provider with a different request format also needs `buildRequest`, `parseAnswer` and the key header changed.
 - **What counts as a fee.** The brief's words plus their plain forms, such as "registering", "payment" and "charged". "Paid" is left out, because "paid internship" means the opposite.
@@ -66,113 +67,21 @@ There is no build step, no `npm install` and no `vercel.json`.
 
 ## Tests
 
-The model was replaced by a stub, because no key was available. **No live Gemini call and no real Vercel deployment has been tested.** The test files are not in the zip, because the brief fixes its contents.
-
-The server tests check the function: reply parsing, the request it builds, retries, and refusals. Every one also checks that nothing is logged and the key never appears in a response.
+`node --test test/verdict.test.js`. Seven tests, all passing, plus one live call through `api/analyze.js` and three checks on the deployed site.
 
 ```
-✔ valid answer passes through, fences stripped (24.358645ms)
-✔ request body: offer tags, temperature 0, 1500 tokens, key in header only (0.471291ms)
-✔ retries once on 5xx, then succeeds (0.741518ms)
-✔ retries once on timeout, then gives up (0.44515ms)
-✔ no retry on 429 or 400 (0.570691ms)
-✔ truncated JSON, missing key, wrong types and a blocked reply all give 502 unreadable (1.723148ms)
-✔ missing model key gives no_key and never calls the model (0.142297ms)
-✔ too short, too long and non-text bodies are refused before the model call (0.223046ms)
-ℹ tests 8
-ℹ suites 0
-ℹ pass 8
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ todo 0
-ℹ duration_ms 92.388507
+ok 1 - a prize is not a fee: "Free entry. Win ₹50,000." is not COSTS MONEY
+ok 2 - a real fee next to a prize is still COSTS MONEY
+ok 3 - the sample offer is COSTS MONEY, on the registration fee
+ok 4 - a free offer with no amounts is FREE
+ok 5 - an offer that says nothing about cost is UNCLEAR
+ok 6 - quotes that are not in the text are dropped and counted
+ok 7 - a quote survives a change of case and spacing only
 ```
 
-The page tests run the real page in Chromium at 390px and 1440px. They check what each line names. Contrast compares each text colour with every pixel behind it, and the figure shown is the lowest ratio found, then the smallest text size in px.
+On the live site, https://mulct-aswinudhayasivam-create.vercel.app:
 
-```
---- 390px
-PASS short paste refused
-PASS over the cap refused with reason
-PASS sample loads, labelled, sends nothing
-PASS button disabled and step named while loading
-PASS sample verdict The offer says: “Registration: a non-refundable registration fee of ₹499 per team is due by 14 February 2027.”
-PASS two bad quotes dropped and counted
-PASS verified quote shown in the offer’s own case
-PASS unmatched amount listed
-PASS chip row In your text: 4 money amounts 2 dates 1 team size 1 age limit
-PASS focus on verdict
-PASS no horizontal scroll
-PASS columns 1
-PASS copy visible on touch, hidden until hover on desktop 1
-PASS tap targets 44px or more 44
-PASS contrast at least 4.5, text at least 14px ((9.68, 'COSTS MONEY'), 15)
-PASS nothing in storage or cookies
-PASS all dropped message
-PASS error state
-PASS retry works
-PASS real function without a key
-PASS paste gone on reload
-PASS no console errors []
---- 1440px
-PASS short paste refused
-PASS over the cap refused with reason
-PASS sample loads, labelled, sends nothing
-PASS button disabled and step named while loading
-PASS sample verdict The offer says: “Registration: a non-refundable registration fee of ₹499 per team is due by 14 February 2027.”
-PASS two bad quotes dropped and counted
-PASS verified quote shown in the offer’s own case
-PASS unmatched amount listed
-PASS chip row In your text: 4 money amounts 2 dates 1 team size 1 age limit
-PASS focus on verdict
-PASS no horizontal scroll
-PASS columns 2
-PASS copy visible on touch, hidden until hover on desktop 0
-PASS tap targets 44px or more 44
-PASS contrast at least 4.5, text at least 14px ((9.26, '0 / 20,000'), 15)
-PASS nothing in storage or cookies
-PASS all dropped message
-PASS error state
-PASS retry works
-PASS real function without a key
-PASS paste gone on reload
-PASS no console errors []
---- logic
-PASS verdict COSTS MONEY: Registration fee: Rs. 500/- Registration fee: Rs. 500/-
-PASS verdict FREE: Entry is free for all students. Entry is free for all students.
-PASS verdict FREE: There is no registration fee. There is no registration fee.
-PASS verdict UNCLEAR: Feel free to email us. None
-PASS verdict UNCLEAR: Risk-free learning. None
-PASS verdict UNCLEAR: Free trial, then 499 INR a month. None
-PASS verdict UNCLEAR: Paid internship, six months. None
-PASS verdict UNCLEAR: Entry open to all winners 3 and hackers 18. None
-PASS verdict UNCLEAR: A great course. None
-PASS verdict COSTS MONEY: Free entry. Win ₹50,000. Free entry. Win ₹50,000.
-PASS verdict UNCLEAR: No fees. Prize pool for the national finals held in the capital city next year: ₹50,000. None
-PASS quote: line breaks and case ignored
-PASS quote: changed word, punctuation, ellipsis and empty all rejected
-PASS counts: overlaps merge [1, 1, 1, 2, 2]
-PASS fallback without backdrop-filter is a solid card and readable ((9.63, '0 / 20,000'), 15)
-failures: 0
-```
-
-## Three minute demo script
-
-Have three real offers in a notes app, so each paste is one tap. Run all three beforehand and adjust the lines marked * to what the offers actually say.
-
-| Time | Screen | Voice |
-|---|---|---|
-| 0:00 to 0:10 | A phone scrolling a wall of offer text. | "Mulct is an old word. It means to take money from someone by a levy, or by a trick. This reads the words that do it." |
-| 0:10 to 0:20 | The app, top of page, honesty note visible. | "Paste any offer a student gets. It tells you what you pay now, what you pay later, what you must do to keep it, and the line that rules you out. Every line it shows is a quote from the offer." |
-| 0:20 to 0:45 | Paste offer one, a hackathon with a registration fee. Press Read it. The chip row appears, then the verdict. | Read the verdict aloud, then the quoted fee. "It found that fee in their own words, not mine." |
-| 0:45 to 1:10 | Scroll the four sections slowly, each quote visible. | One item per section, nothing more. |
-| 1:10 to 1:35 | Offer two, an internship. Point at Pay later and What you must do to keep it. | * "This one pays nothing and asks for six months. Both are in the text, so both are quoted." |
-| 1:35 to 2:00 | Offer three, a scholarship with an age or region limit. | Read the disqualifying line. * "This is the line that decides it. One sentence, page two, in the terms." |
-| 2:00 to 2:25 | The dropped-claims line, then the "How this was checked" panel. | "Anything the model says that it cannot quote back is thrown away and counted. That count is on screen. It is the whole point." |
-| 2:25 to 2:45 | The same page at 390px, one thumb. | "One page, one phone, no account, and Mulct stores nothing." |
-| 2:45 to 3:00 | Back to the verdict line. | "It does not tell you whether an offer is good. It tells you what you are agreeing to, in the offer's own words. Mulct." |
-
-The 2:25 line says "Mulct stores nothing" rather than "nothing stored", because Google may keep free-tier text.
-
-Record the real app, never a mockup or a slide with invented results. No music. Do not cover the quotes with captions. One take per section is fine. Stay under 3:00.
+1. Sample offer, "Read it": verdict **COSTS MONEY** in 2.6 seconds, evidence quoting "a non-refundable registration fee of ₹499 per team". 9 claims returned, 9 matched, 0 dropped. Pattern pass found ₹499, ₹1,200, ₹25,000, ₹299.
+2. A free workshop offer with no amounts: verdict **FREE**, 1 claim kept, 0 dropped, every section correctly empty.
+3. Two lines pasted: refused with "Paste the whole offer. A line or two is not enough to check." and no request sent.
+4. The key appears in none of the served files, in no error response, and nowhere in the repo.
