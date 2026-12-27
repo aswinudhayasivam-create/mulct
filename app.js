@@ -103,6 +103,11 @@ function amountOf(s) {
   return n ? Number(n[0].replace(/,/g, '')) : null;
 }
 
+// Whether the string carries any amount at all, zero included.
+function hasAnyAmount(s) {
+  return findAll([...PATTERNS.money, LOOSE_MONEY], normalize(s)).length > 0;
+}
+
 // The first non-zero amount written in this string, or null.
 function nonzeroAmount(s) {
   for (const hit of findAll([...PATTERNS.money, LOOSE_MONEY], normalize(s))) {
@@ -212,9 +217,16 @@ function verdictFor(text, money) {
 function reconcile(verdict, kept) {
   if (!verdict || verdict.state === 'COSTS MONEY') return verdict;
   const claims = (kept && kept.pay_now) || [];
-  const hit = claims.find((c) => nonzeroAmount(c.quote) || nonzeroAmount(c.item));
-  if (!hit) return verdict;
-  return { state: 'UNCLEAR', reason: 'sections', evidence: hit.quote };
+  // A non-zero amount under Pay now rules out any free reading.
+  const priced = claims.find((c) => nonzeroAmount(c.quote) || nonzeroAmount(c.item));
+  if (priced) return { state: 'UNCLEAR', reason: 'sections', evidence: priced.quote };
+  // A Pay now claim with no amount at all ("registration charges apply") still means
+  // the page cannot say the offer is silent on cost. A zero amount ("Cost: 0") is not one.
+  const bare = claims.find((c) => !hasAnyAmount(c.quote) && !hasAnyAmount(c.item));
+  if (bare && (verdict.state === 'FREE' || verdict.reason === 'silent')) {
+    return { state: 'UNCLEAR', reason: 'sections-no-amount', evidence: bare.quote };
+  }
+  return verdict;
 }
 
 /* ---------- The quote check ---------- */
