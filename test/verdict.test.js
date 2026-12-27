@@ -171,3 +171,22 @@ test('review case 3: "Tuition is \u20b945,000 for the bootcamp." is COSTS MONEY'
 test('review case 4: "Free T-shirt for everyone. Registration charges apply." is not free', () => {
   assert.notStrictEqual(verdict('Free T-shirt for everyone. Registration charges apply.').state, 'FREE');
 });
+
+// The residual contradiction: an UNCLEAR "says nothing about cost" verdict over a
+// Pay now claim that does say charges apply.
+test('fix 5b: a bare "registration charges apply" is named in the verdict', () => {
+  const kept = { pay_now: [{ item: 'Registration charges', quote: 'Registration charges apply.' }], pay_later: [], must_do: [], disqualifying: [] };
+  const v = reconcile({ state: 'UNCLEAR', evidence: null, reason: 'silent' }, kept);
+  assert.strictEqual(v.state, 'UNCLEAR');
+  assert.strictEqual(v.reason, 'sections-no-amount');
+  assert.match(v.evidence, /Registration charges apply/);
+});
+test('fix 5b: a bare Pay now claim rules out FREE too', () => {
+  const kept = { pay_now: [{ item: 'Deposit', quote: 'A deposit may be requested.' }], pay_later: [], must_do: [], disqualifying: [] };
+  assert.strictEqual(reconcile({ state: 'FREE', evidence: 'Entry is free.' }, kept).state, 'UNCLEAR');
+});
+test('fix 5b: an empty Pay now leaves a silent verdict alone', () => {
+  const kept = { pay_now: [], pay_later: [], must_do: [], disqualifying: [] };
+  const v = reconcile({ state: 'UNCLEAR', evidence: null, reason: 'silent' }, kept);
+  assert.strictEqual(v.reason, 'silent');
+});
