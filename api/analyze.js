@@ -42,21 +42,23 @@ async function callModel(text, key) {
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
       } catch (err) {
-        if (err.name === 'TimeoutError') return null;
-        if (attempt === 2) return null;
+        // A timeout means the model is busy or slow, not that the answer was wrong.
+        if (err.name === 'TimeoutError') return { error: 'busy' };
+        if (attempt === 2) return { error: 'no_answer' };
         continue;
       }
-      if (res.ok) return await res.text();
+      if (res.ok) return { text: await res.text() };
+      if (res.status === 429) return { error: 'busy' };
       if (res.status === 400 && level !== 'medium') {
         // The model may refuse this thinking level. Try the next one instead of failing.
         const detail = await res.text().catch(() => '');
         if (/thinking/i.test(detail)) break;
-        return null;
+        return { error: 'no_answer' };
       }
-      if (res.status < 500 || attempt === 2) return null;
+      if (res.status < 500 || attempt === 2) return { error: 'no_answer' };
     }
   }
-  return null;
+  return { error: 'no_answer' };
 }
 
 // Returns the four arrays, or null if anything at all is off.
@@ -97,10 +99,11 @@ module.exports = async function handler(req, res) {
   const key = (process.env[KEY_ENV] || '').trim();
   if (!key) return res.status(500).json({ error: 'no_key' });
 
-  const raw = await callModel(text, key);
-  if (raw === null) return res.status(502).json({ error: 'no_answer' });
+  const result = await callModel(text, key);
+  if (result.error === 'busy') return res.status(503).json({ error: 'busy' });
+  if (!result.text) return res.status(502).json({ error: 'no_answer' });
 
-  const answer = parseAnswer(raw);
+  const answer = parseAnswer(result.text);
   if (!answer) return res.status(502).json({ error: 'unreadable' });
   return res.status(200).json(answer);
 };
