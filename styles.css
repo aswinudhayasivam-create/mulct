@@ -186,6 +186,8 @@ textarea {
 #results { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 #results:empty { display: none; }
 .verdict { scroll-margin-top: 16px; }
+/* The card takes focus so the result is announced, but it is not a control. */
+.verdict:focus, .verdict:focus-visible { outline: none; }
 .verdict-word {
   display: flex;
   align-items: center;
