@@ -3,7 +3,7 @@
 const MIN_CHARS = 80;
 const MAX_CHARS = 20000;
 const FEE_DISTANCE = 40;      // characters between an amount and a fee word
-const QUOTE_DISPLAY = 240;    // longer quotes are shortened on screen, never in the copy
+const QUOTE_DISPLAY = 140;    // longer quotes are shortened on screen, never in the copy
 const CLIENT_TIMEOUT = 60000; // the server gives up at 30 seconds
 
 const SECTIONS = [
@@ -98,17 +98,30 @@ const LOOSE_MONEY = /(?<![\w.,])\d[\d,]*(?:\.\d+)?\s?(?:INR|USD|EUR|GBP|Rs\b|₹
 // A prize is money coming in, not a fee going out.
 const PRIZE_WORDS = /\b(?:wins?|won|winners?|prizes?|awards?|awarded|stipends?|rewards?|cash|reimbursed|refunded)\b/gi;
 
-// The words that decided it, widened to the sentence they sit in (60 characters each way at most).
+// The words that decided it, widened to the sentence they sit in. A cut never lands
+// mid-phrase: it falls on a space and is marked with an ellipsis.
+const EVIDENCE_WINDOW = 140;
+
 function evidenceAround(text, start, end) {
-  const before = text.slice(Math.max(0, start - 60), start);
-  const after = text.slice(end, end + 60);
+  const before = text.slice(Math.max(0, start - EVIDENCE_WINDOW), start);
+  const after = text.slice(end, end + EVIDENCE_WINDOW);
   const stop = [...before.matchAll(/[.!?](?=\s)\s/g)].pop();
   let left = stop ? before.slice(stop.index + stop[0].length) : before;
-  if (!stop && start > 60) left = left.slice(left.indexOf(' ') + 1 || left.length);
+  let leftCut = false;
+  if (!stop && start > EVIDENCE_WINDOW) {
+    const space = left.indexOf(' ');
+    if (space > 0) { left = left.slice(space + 1); leftCut = true; }
+  }
   const close = after.match(/[.!?](?=\s|$)/);
   let right = close ? after.slice(0, close.index + 1) : after;
-  if (!close && end + 60 < text.length) right = right.slice(0, Math.max(0, right.lastIndexOf(' ')));
-  return text.slice(start - left.length, end + right.length).trim();
+  let rightCut = false;
+  if (!close && end + EVIDENCE_WINDOW < text.length) {
+    const space = right.lastIndexOf(' ');
+    right = space > 0 ? right.slice(0, space) : right;
+    rightCut = true;
+  }
+  const core = text.slice(start - left.length, end + right.length).trim();
+  return (leftCut ? '\u2026' : '') + core + (rightCut ? '\u2026' : '');
 }
 
 function verdictFor(text, money) {
@@ -222,14 +235,18 @@ function quoteBlock(quote) {
   copy.type = 'button';
   copy.setAttribute('aria-label', 'Copy quote');
   copy.addEventListener('click', async () => {
-    let done = 'Copied';
-    try {
-      await navigator.clipboard.writeText(quote);
-    } catch {
+    // Some browsers never settle the clipboard promise, so it is raced against a timer.
+    // The label changes either way, because a button that looks dead is worse than one that fails.
+    const write = navigator.clipboard && navigator.clipboard.writeText
+      ? navigator.clipboard.writeText(quote).then(() => 'ok', () => 'fail')
+      : Promise.resolve('fail');
+    const settled = await Promise.race([write, new Promise((r) => setTimeout(() => r('slow'), 600))]);
+    if (settled !== 'ok') {
       words.textContent = quote;
-      getSelection().selectAllChildren(words);
-      done = 'Selected';
+      const selection = getSelection();
+      if (selection) selection.selectAllChildren(words);
     }
+    const done = settled === 'ok' ? 'Copied' : 'Selected';
     copy.textContent = done;
     copy.setAttribute('aria-label', done);
     copy.classList.add('done');
@@ -381,6 +398,10 @@ async function read(raw) {
     const data = await res.json();
     if (data && data.error === 'no_key') {
       showError('No model key is configured on the server.');
+      return;
+    }
+    if (data && data.error === 'busy') {
+      showError('The model is busy. Try again in a minute.');
       return;
     }
     if (!res.ok || !isAnswer(data)) throw new Error('no usable answer');
