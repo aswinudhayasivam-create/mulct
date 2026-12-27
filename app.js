@@ -3,6 +3,7 @@
 const MIN_CHARS = 80;
 const MAX_CHARS = 20000;
 const FEE_DISTANCE = 40;      // characters between an amount and a fee word
+const FREE_NEAR = 80;         // an amount this close to a fee word makes "free" unsafe
 const QUOTE_DISPLAY = 140;    // longer quotes are shortened on screen, never in the copy
 const CLIENT_TIMEOUT = 60000; // the server gives up at 30 seconds
 
@@ -48,10 +49,16 @@ const PATTERNS = {
     /\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b/g,
     /\b\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}\b/gi,
     /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}\b/gi,
+    // Ranges: "June 13 - 14, 2026" and "13-14 June 2026".
+    /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}\s*[-\u2013\u2014]\s*\d{1,2},?\s+\d{4}\b/gi,
+    /\b\d{1,2}\s*[-\u2013\u2014]\s*\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}\b/gi,
   ],
   percentage: [/\b\d+(?:\.\d+)?\s?%/g],
   team: [
-    /\bteams?\s+of\s+\d+(?:\s*(?:-|to)\s*\d+)?\b/gi,
+    /\bteams?\s+of\s+\d+(?:\s*(?:-|\u2013|to)\s*\d+)?\b/gi,
+    // "Team Size: 2-4 Members" and "2-4 members" are the same fact written two ways.
+    /\bteams?\s*size\s*[:\-\u2013\u2014]?\s*\d+(?:\s*(?:-|\u2013|to)\s*\d+)?/gi,
+    /\b\d+\s*(?:-|\u2013)\s*\d+\s*(?:members?|people|participants|students)\b/gi,
     /\bsolo\b/gi,
     /\bindividual entrants?\b/gi,
   ],
@@ -91,12 +98,28 @@ function scan(text) {
 
 /* ---------- The verdict: computed here, never by the model ---------- */
 
-const FEE_WORDS = /\b(?:regist(?:er(?:s|ed|ing)?|rations?)|entry|entries|submissions?|deposits?|memberships?|pay(?:s|ing|able|ments?)?|fees?|charge[sd]?|non-?\s?refundable)\b/gi;
-const FREE_WORDS = /(?<!\bfeel )(?<!\bnot )(?<!n['’]t )(?<![\w-])free\b(?!\s+time\b)|\bno (?:[\w-]+ ){0,2}fees?\b|\bat no (?:extra |additional )?cost\b|\bno charge\b/gi;
+function amountOf(s) {
+  const n = s.match(/\d[\d,]*(?:\.\d+)?/);
+  return n ? Number(n[0].replace(/,/g, '')) : null;
+}
+
+// The first non-zero amount written in this string, or null.
+function nonzeroAmount(s) {
+  for (const hit of findAll([...PATTERNS.money, LOOSE_MONEY], normalize(s))) {
+    if (amountOf(hit.text) !== 0) return hit.text;
+  }
+  return null;
+}
+
+const FEE_WORDS = /\b(?:regist(?:er(?:s|ed|ing)?|rations?)|entry|entries|submissions?|deposits?|memberships?|pay(?:s|ing|able|ments?)?|fees?|charge[sd]?|non-?\s?refundable|tuition|costs?|prices?|priced(?:\s+at)?|admissions?|applications?|processing|certificates?|kits?|materials?|subscriptions?|tax(?:es)?|gst)\b/gi;
+// Money coming in to the student is not money going out. An amount closer to one of
+// these than to a fee word is income, not a cost.
+const INCOME_WORDS = /\bwe\s+pay\b|\byou(?:\s+will)?\s+(?:earn|receive|get\s+paid|are\s+paid|be\s+paid)\b|\bpaid\s+to\s+you\b|\bstipends?\b|\bsalar(?:y|ies)\b|\bhonorariums?\b|\bcash\s+prizes?\b|\bprizes?\b|\bwins?\b|\bwon\b|\bwinners?\b|\bawards?\b|\bawarded\b|\brewards?\b|\breimburs\w*\b|\brefund\w*\b|\bgift\s+cards?\b|\b(?:internship|company|employer|organis\w+|organiz\w+|sponsors?|hosts?|programme|program)\s+pays?\b/gi;
+const FREE_WORDS = /(?<!\bfeel )(?<!\bnot )(?<!n['\u2019]t )(?<![\w-])free\b(?!\s+time\b)|\bno (?:[\w-]+ ){0,2}fees?\b|\bat no (?:extra |additional )?cost\b|\bno charge\b/gi;
+// "Free" only counts when it is about entry, registration or taking part.
+const FREE_ENTRY = /^\s*(?:entry|entries|registration|register|admission|to\s+(?:attend|participate|enter|join|register)|attendance|participation|access)\b/i;
 // Amount formats the pattern pass misses, such as "499 INR" or "2 lakh".
-const LOOSE_MONEY = /(?<![\w.,])\d[\d,]*(?:\.\d+)?\s?(?:INR|USD|EUR|GBP|Rs\b|₹|€|£|k\b|lakhs?|crores?)/gi;
-// A prize is money coming in, not a fee going out.
-const PRIZE_WORDS = /\b(?:wins?|won|winners?|prizes?|awards?|awarded|stipends?|rewards?|cash|reimbursed|refunded)\b/gi;
+const LOOSE_MONEY = /(?<![\w.,])\d[\d,]*(?:\.\d+)?\s?(?:INR|USD|EUR|GBP|Rs\b|\u20b9|\u20ac|\u00a3|k\b|lakhs?|crores?)/gi;
 
 // The words that decided it, widened to the sentence they sit in. A cut never lands
 // mid-phrase: it falls on a space and is marked with an ellipsis.
@@ -124,16 +147,30 @@ function evidenceAround(text, start, end) {
   return (leftCut ? '\u2026' : '') + core + (rightCut ? '\u2026' : '');
 }
 
+// The "free" lines that are actually about entry, not about a free T-shirt.
+function freeMatches(text) {
+  return [...text.matchAll(FREE_WORDS)].filter((m) => {
+    if (!/^free\b/i.test(m[0])) return true; // "no ... fee", "no charge", "at no cost"
+    return FREE_ENTRY.test(text.slice(m.index + m[0].length));
+  });
+}
+
+// Returns { state, evidence, reason }. reason explains an UNCLEAR verdict:
+// 'amount' (an amount is there but cannot be classified), 'sections' (the kept
+// claims contradict a free reading), or 'silent' (the text says nothing about cost).
 function verdictFor(text, money) {
   const spans = (re) => [...text.matchAll(re)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
   const gapTo = (m, list) => list.reduce((best, w) => Math.min(best, Math.max(w.start - m.end, m.start - w.end, 0)), Infinity);
   const fees = spans(FEE_WORDS);
-  const prizes = spans(PRIZE_WORDS);
-  // An amount closer to a prize word than to a fee word is not something the entrant pays.
-  const paid = money.filter((m) => gapTo(m, fees) <= gapTo(m, prizes));
+  const income = spans(INCOME_WORDS);
+
+  // A zero amount is never a cost. An amount at least as close to an income word as to
+  // a fee word is money coming in, so it is not a cost either.
+  const isIncome = (m) => income.length > 0 && gapTo(m, income) <= gapTo(m, fees);
+  const costed = money.filter((m) => amountOf(m.text) !== 0 && !isIncome(m));
 
   let best = null;
-  for (const m of paid) {
+  for (const m of costed) {
     for (const f of fees) {
       const gap = Math.max(f.start - m.end, m.start - f.end, 0);
       if (gap <= FEE_DISTANCE && (!best || gap < best.gap)) {
@@ -141,14 +178,43 @@ function verdictFor(text, money) {
       }
     }
   }
-  if (best) return { state: 'COSTS MONEY', evidence: evidenceAround(text, best.start, best.end) };
+  if (best) return { state: 'COSTS MONEY', evidence: evidenceAround(text, best.start, best.end), reason: null };
 
-  const loose = findAll([LOOSE_MONEY], text).filter((m) => gapTo(m, fees) <= gapTo(m, prizes));
-  const free = [...text.matchAll(FREE_WORDS)][0];
-  if (free && !paid.length && !loose.length) {
-    return { state: 'FREE', evidence: evidenceAround(text, free.index, free.index + free[0].length) };
+  // A non-zero amount near a fee word cannot be waved away by the word "free".
+  let near = null;
+  for (const m of costed) {
+    const gap = gapTo(m, fees);
+    if (gap <= FREE_NEAR && (!near || gap < near.gap)) near = { gap, start: m.start, end: m.end };
   }
-  return { state: 'UNCLEAR', evidence: null };
+  if (near) return { state: 'UNCLEAR', reason: 'amount', evidence: evidenceAround(text, near.start, near.end) };
+
+  const loose = findAll([LOOSE_MONEY], text)
+    .filter((m) => amountOf(m.text) !== 0 && !isIncome(m))
+    .filter((m) => gapTo(m, fees) <= FREE_NEAR)
+    .sort((a, b) => gapTo(a, fees) - gapTo(b, fees));
+  if (loose.length) {
+    return { state: 'UNCLEAR', reason: 'amount', evidence: evidenceAround(text, loose[0].start, loose[0].end) };
+  }
+
+  const free = freeMatches(text)[0];
+  if (free && !costed.length) {
+    return { state: 'FREE', evidence: evidenceAround(text, free.index, free.index + free[0].length), reason: null };
+  }
+  if (costed.length) {
+    const m = costed[0];
+    return { state: 'UNCLEAR', reason: 'amount', evidence: evidenceAround(text, m.start, m.end) };
+  }
+  return { state: 'UNCLEAR', reason: 'silent', evidence: null };
+}
+
+// Fix 5: the verdict may not quietly contradict the sections under it. A kept Pay now
+// claim carrying a non-zero amount rules out FREE, and is named in the verdict.
+function reconcile(verdict, kept) {
+  if (!verdict || verdict.state === 'COSTS MONEY') return verdict;
+  const claims = (kept && kept.pay_now) || [];
+  const hit = claims.find((c) => nonzeroAmount(c.quote) || nonzeroAmount(c.item));
+  if (!hit) return verdict;
+  return { state: 'UNCLEAR', reason: 'sections', evidence: hit.quote };
 }
 
 /* ---------- The quote check ---------- */
@@ -172,11 +238,6 @@ function checkQuotes(answer, text) {
     }
   }
   return { kept, returned, dropped };
-}
-
-function amountOf(s) {
-  const n = s.match(/\d[\d,]*(?:\.\d+)?/);
-  return n ? Number(n[0].replace(/,/g, '')) : null;
 }
 
 // Amounts the model reported that the pattern pass did not find in the offer.
@@ -297,7 +358,7 @@ function sectionCard(title, items) {
 function droppedLine(dropped, kept) {
   if (dropped === 1) return '1 claim was dropped: the offer does not contain the words it quoted.';
   if (dropped) return dropped + ' claims were dropped: the offer does not contain the words they quoted.';
-  return kept ? '0 claims dropped. Every line above appears word for word in your text.' : '0 claims dropped.';
+  return kept ? '0 claims dropped. Every quote above appears word for word in your text. The labels are the model\u2019s own words.' : '0 claims dropped.';
 }
 
 function checkedPanel({ returned, dropped }, found, unmatched) {
@@ -340,7 +401,7 @@ function drawResult(text, found, answer) {
     : el('p', 'glass', 'Nothing in this offer could be quoted back. The paste may be incomplete, or it may not be an offer.');
   $('chips').hidden = true;
   $('results').replaceChildren(
-    verdictCard(verdictFor(text, found.money)),
+    verdictCard(reconcile(verdictFor(text, found.money), check.kept)),
     el('div', 'chips-row', ...chipNodes(found)),
     middle,
     el('p', 'dropped', droppedLine(check.dropped, kept)),
@@ -468,5 +529,5 @@ updateCount();
 
 // For the tests in test/. Never reached in a browser.
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { verdictFor, scan, findQuote, checkQuotes, normalize, SAMPLE, findAll, PATTERNS };
+  module.exports = { verdictFor, reconcile, scan, findQuote, checkQuotes, normalize, SAMPLE, findAll, PATTERNS, freeMatches, nonzeroAmount };
 }
