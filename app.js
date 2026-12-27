@@ -345,11 +345,21 @@ function quoteBlock(quote) {
   return el('blockquote', 'quote', words, tools);
 }
 
-function verdictCard({ state, evidence }) {
+function verdictCard({ state, evidence, reason }) {
   const word = el('h2', 'verdict-word', icon(state), state);
-  const line = evidence
-    ? el('p', '', 'The offer says: “' + evidence + '”')
-    : el('p', '', 'The offer does not say whether it costs anything.');
+  let text;
+  if ((state === 'COSTS MONEY' || state === 'FREE') && evidence) {
+    text = 'The offer says: “' + evidence + '”';
+  } else if (reason === 'sections' && evidence) {
+    text = 'The offer says: “' + evidence + '”, which is an amount, so this cannot be called free.';
+  } else if (reason === 'sections-no-amount' && evidence) {
+    text = 'The offer says: “' + evidence + '” under Pay now, but gives no amount, so the cost is unclear.';
+  } else if (reason === 'amount' && evidence) {
+    text = 'The offer mentions “' + evidence + '” but does not say whether you pay it.';
+  } else {
+    text = 'The offer does not say whether it costs anything.';
+  }
+  const line = el('p', '', text);
   const card = el('div', 'glass verdict', word, line);
   card.id = 'verdict';
   card.tabIndex = -1;
